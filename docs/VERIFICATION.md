@@ -4,7 +4,7 @@ Local release preparation used Windows, Node 24.20.0 and Claude Mem 15.12.0. No 
 
 ## Automated coverage
 
-The local Windows/Node 24 run passed 45 tests. The source/skill validation passed with no runtime npm dependencies.
+The local Windows/Node 24 run passed 46 tests. The source/skill validation passed with no runtime npm dependencies.
 
 The Node test suite checks:
 
@@ -17,13 +17,15 @@ The Node test suite checks:
 - private turns, redaction, child-agent exclusion and project isolation;
 - existing instructions and hooks retained across repeated installs;
 - a trusted dispatcher limited to registered roots;
-- relocated skill execution with a space-containing path;
+- relocated skill execution with a space-containing path and a directory alias;
 - zero-LLM profile preservation of providers and unrelated settings;
 - offline Claude Mem queue and idempotent successful delivery receipts;
 - optional SQLite mirror and JSON working-state transfer;
 - legacy and modern MCP negotiation, selected reads, pagination and stdio framing.
 
 Run `npm test` and `npm run check` to reproduce. The GitHub Actions workflow tests Node 20/22/24 on Linux, Windows and macOS. Node 20 skips the two native SQLite cases. A configured matrix is not evidence of a passed run; see the repository's Actions results for each commit.
+
+Installation from the public GitHub source was checked through both `npx skills add` and the GitHub-package CLI. The copied skill ran independently in a disposable project. An npm-packed install also passed initialization and doctor checks.
 
 ## Real Codex run
 

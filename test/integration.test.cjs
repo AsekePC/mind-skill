@@ -37,6 +37,13 @@ test('entry files and hook setup preserve existing settings and project isolatio
   const r=cp.spawnSync(process.execPath,[path.join(moved,'.agents/skills/mind-skill/scripts/mind.cjs'),'init','--root',moved],{encoding:'utf8',windowsHide:true,timeout:10000});
   assert.equal(r.status,0,r.stderr);assert.ok(fs.existsSync(path.join(moved,'.mind/config.json')));
  });
+ await t.test('an installed skill recognizes its destination through a directory alias',()=>{
+  const alias=path.join(home,'linked project');
+  fs.symlinkSync(root,alias,process.platform==='win32'?'junction':'dir');
+  const r=cp.spawnSync(process.execPath,[path.join(root,'.agents/skills/mind-skill/scripts/mind.cjs'),'init','--root',alias],{encoding:'utf8',windowsHide:true,timeout:10000});
+  assert.equal(r.status,0,r.stderr);
+  assert.equal(store.read(alias).config.projectId,store.read(root).config.projectId);
+ });
 });
 test('zero-LLM profile changes capture behavior without deleting memory or credentials',()=>{
  const home=fs.mkdtempSync(path.join(os.tmpdir(),'mind-profile-'));fs.mkdirSync(path.join(home,'.claude-mem'));
