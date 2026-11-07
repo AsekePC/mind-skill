@@ -1,0 +1,1 @@
+Follow AGENTS.md. The self-contained memory skill is skills/mind-skill/SKILL.md. Use current saved work as historical evidence and load architectural details on demand. Do not publish private working state.

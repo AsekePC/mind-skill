@@ -1,0 +1,18 @@
+{
+  "name": "mind-skill",
+  "version": "0.1.0",
+  "description": "Portable project memory for coding agents. Local checkpoints, architecture and stack recall without a background LLM.",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/AsekePC/mind-skill.git" },
+  "homepage": "https://github.com/AsekePC/mind-skill#readme",
+  "bugs": { "url": "https://github.com/AsekePC/mind-skill/issues" },
+  "keywords": ["agent-memory", "mcp", "agent-skills", "codex", "claude-code", "workbuddy"],
+  "type": "commonjs",
+  "engines": { "node": ">=20" },
+  "bin": { "mind-skill": "bin/mind.cjs" },
+  "files": ["bin", "skills", "scripts", "test", "docs", "README.md", "README.ru.md", "USE_MIND_SKILL.txt", "SECURITY.md", "LICENSE"],
+  "scripts": {
+    "test": "node scripts/test.cjs",
+    "check": "node scripts/check.cjs"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+.local/
+.mind/
+.agents/
+.mind/state.json
+.mind/events.jsonl
+.mind/sessions/
+.mind/requests/
+.mind/outbox/
+.mind/backups/
+.mind/*.db*
+*.tgz
