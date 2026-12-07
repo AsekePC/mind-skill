@@ -1,6 +1,6 @@
 {
   "name": "mind-skill",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Portable project memory for coding agents. Local checkpoints, architecture and stack recall without a background LLM.",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/AsekePC/mind-skill.git" },

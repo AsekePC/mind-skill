@@ -1,5 +1,17 @@
 # Verification
 
+## 0.2.0 local acceptance
+
+Linux and Node 24.22.3 passed the full suite with SQLite and the optional local MiniLM encoder. See the current Actions run for platform results. Project-only and user-level installation, conflicting updates, import, stale hook replies, private turns across compaction, linked destinations, SQLite journal recovery and cross-process vector reuse have dedicated regression cases.
+
+[The retrieval experiment](../benchmarks/recall/README.md) compares the previous and current Mind implementation with a pinned CloudMem revision via their native MCP servers.
+
+A separate synthetic longevity check saved 1,000 source-backed facts and 1,000 checkpoint revisions across 100 tasks. A fresh CLI process recovered the current next step, sampled facts and archived tasks. The journal contained 2,000 events. The handoff used 409 characters.
+
+In a fixture with 2,500 facts and a 5,085,454-byte project archive, 100 consecutive read-tool hooks reopened the fact archive 200 times at `99eaa85` and zero times with 0.2.0. This measures the default file store after the initial handoff. Reproduce with `node benchmarks/handoff.cjs /path/to/checkout`. The initial handoff, explicit fact reads and data-changing events have different costs.
+
+## Earlier 0.1.0 baseline
+
 Local release preparation used Windows, Node 24.20.0 and Claude Mem 15.12.0. No real user project history is part of this repository.
 
 ## Automated coverage
@@ -23,7 +35,7 @@ The Node test suite checks:
 - optional SQLite mirror and JSON working-state transfer;
 - legacy and modern MCP negotiation, selected reads, pagination and stdio framing.
 
-Run `npm test` and `npm run check` to reproduce. The GitHub Actions workflow tests Node 20/22/24 on Linux, Windows and macOS. Node 20 skips the two native SQLite cases. A configured matrix is not evidence of a passed run; see the repository's Actions results for each commit.
+Run `npm test` and `npm run check` to reproduce. The GitHub Actions workflow tests Node 20/22/24 on Linux, Windows and macOS. Node 20 skips native SQLite cases. A configured matrix is not evidence of a passed run; see the repository's Actions results for each commit.
 
 Installation from the public GitHub source was checked through both `npx skills add` and the GitHub-package CLI. The copied skill ran independently in a disposable project. An npm-packed install also passed initialization and doctor checks.
 

@@ -15,5 +15,21 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
+      - name: Prepare offline semantic test on Linux / Node 24
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        shell: bash
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/mind-python"
+          model_dir="$RUNNER_TEMP/mind-minilm"
+          python3 -m venv "$venv"
+          "$venv/bin/python" -m pip install numpy==2.3.5 onnxruntime==1.32.0 tokenizers==0.23.3
+          mkdir -p "$model_dir"
+          cd "$model_dir"
+          curl --fail --location --retry 3 --output onnx.tar.gz https://chroma-onnx-models.s3.amazonaws.com/all-MiniLM-L6-v2/onnx.tar.gz
+          echo '913d7300ceae3b2dbc2c50d1de4baacab4be7b9380491c27fab7418616a16ec3  onnx.tar.gz' | sha256sum --check -
+          tar -xzf onnx.tar.gz
+          echo "MIND_SEMANTIC_PYTHON=$venv/bin/python" >> "$GITHUB_ENV"
+          echo "MIND_SEMANTIC_MODEL=$model_dir/onnx" >> "$GITHUB_ENV"
       - run: node scripts/test.cjs
       - run: node scripts/check.cjs

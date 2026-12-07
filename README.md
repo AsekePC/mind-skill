@@ -10,7 +10,15 @@ Mind stores detailed project facts on disk and restores a small handoff when wor
 
 Requirements: Node 20+ for file memory; Node 22.13+ for optional built-in SQLite.
 
-Install the self-contained skill:
+For a project with existing skills, start with Mind's project installer from the project directory. It checks the installed copy and preserves local edits.
+
+```sh
+npx --yes --package github:AsekePC/mind-skill mind-skill init --agents all
+```
+
+The output lists the proposed host hooks. Add `--apply` to install them after review. A pristine managed skill upgrades with a backup under `.mind/backups/skills/`. An edited or unrecognized copy stays in place. Linked instruction files are listed under `entryFiles.preserved`.
+
+For installation through the external skills manager on a fresh project:
 
 ```sh
 npx skills add AsekePC/mind-skill --skill mind-skill -y
@@ -74,6 +82,21 @@ mind-skill read --id persistence-boundary
 After initialization, the bundled CLI is also available as `node .agents/skills/mind-skill/scripts/mind.cjs`.
 
 The short `mind-skill` command in these examples assumes a reusable CLI installation: `npm install --global github:AsekePC/mind-skill`. Skill-only users can use the bundled Node path; npx users can prefix commands with the same `npx --package` invocation.
+
+## Recall and fact corrections
+
+Default search ranks IDs, titles, source paths and detail terms. It handles Cyrillic and compound identifiers, and keeps a reusable index in a running MCP process. The handoff includes architecture IDs for selected reading. Declared stack versions appear only while their recorded sources match. Ordinary tool-read events can run without opening the fact archive.
+
+To correct an existing ID, read it with `read --id` or `mind_read`, verify the evidence and pass its returned `factHash` as `expectedFactHash` in the next `remember` call. Include the rechecked source paths when their contents change. Omitting `sources` retains the previous evidence hashes. Concurrent edits produce a conflict. Repeating the same fact or scanning an unchanged project preserves its revision. Import keeps destination-only facts and rejects conflicting curated records before changing working state.
+
+For paraphrases, the optional hybrid mode combines keyword matches with local all-MiniLM-L6-v2 embeddings. Set two environment variables in the host that launches the CLI or MCP server:
+
+| Setting | Required local asset |
+|---|---|
+| `MIND_SEMANTIC_PYTHON` | Absolute path to a Python interpreter with `numpy`, `onnxruntime` and `tokenizers` installed |
+| `MIND_SEMANTIC_MODEL` | Absolute path to a trusted local all-MiniLM-L6-v2 directory containing `model.onnx` and `tokenizer.json` |
+
+Run `mind-skill search --semantic "description of a remembered decision"` or call `mind_search` with `{"query":"description of a remembered decision","semantic":true}`. The first query builds local vectors. A running MCP server reuses its encoder while active, and later processes reuse the on-disk vectors. The encoder reads up to 256 model tokens per record. Keyword search covers full detail. The default path works with Node alone. The [matched CloudMem benchmark](benchmarks/recall/README.md) covers accuracy, first-use and warm costs.
 
 ## Automatic saving
 
