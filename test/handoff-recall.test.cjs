@@ -67,7 +67,7 @@ test('ordinary tool and unchanged prompt events avoid re-reading the fact archiv
   const root = await fixture(t);
   const event = (name, args) => handle('codex', name, {session_id:'reader', cwd:root, ...args});
   await event('UserPromptSubmit', {prompt:'Refine keyboard focus'});
-  const read = fs.readFileSync, archive = path.join(root,'.mind/project.json');
+  const read = fs.readFileSync, archive = fs.realpathSync(path.join(root,'.mind/project.json'));
   let reads = 0;
   t.mock.method(fs, 'readFileSync', function(file, ...args) {
     if (file === archive) reads++;

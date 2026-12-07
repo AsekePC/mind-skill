@@ -123,8 +123,10 @@ async def evaluate(command, environment, fixture, tool_name, arguments):
 
 def summarize(runs):
     stats = {}
-    for kind in ("identifier", "lexical", "paraphrase", "all"):
-        rows = [r for r in runs if r["pass"] == 0 and (kind == "all" or r["kind"] == kind)]
+    first_pass = [r for r in runs if r["pass"] == 0]
+    kinds = list(dict.fromkeys(r["kind"] for r in first_pass))
+    for kind in [*kinds, "all"]:
+        rows = first_pass if kind == "all" else [r for r in first_pass if r["kind"] == kind]
         ranks = [1 + r["hits"].index(r["expected"]) if r["expected"] in r["hits"] else 0 for r in rows]
         stats[kind] = {"queries": len(rows), "top1": ranks.count(1),
                        "top3": sum(0 < r <= 3 for r in ranks), "top5": sum(bool(r) for r in ranks),
@@ -140,6 +142,15 @@ async def benchmark(args, scratch):
     digest = hashlib.sha256(json.dumps(fixture, ensure_ascii=False).encode()).hexdigest()
     report = {"python": platform.python_version(), "records": len(fixture["rows"]),
               "fixture_sha256": digest, "engines": []}
+    if args.cross_language:
+        query_bytes = Path(__file__).with_name("cross_language.json").read_bytes()
+        pairs = json.loads(query_bytes)
+        expected = [item["expected"] for item in fixture["queries"] if item["kind"] == "paraphrase"]
+        if [pair["expected"] for pair in pairs] != expected:
+            raise ValueError("Cross-language queries must cover each original paraphrase target in order")
+        fixture["queries"] = [{"expected": pair["expected"], "kind": lang, "query": pair[lang]}
+                              for lang in ("ru", "kk") for pair in pairs]
+        report["cross_language_queries_sha256"] = hashlib.sha256(query_bytes).hexdigest()
     print(json.dumps(report), flush=True)
 
     def record(name, result):
@@ -163,6 +174,8 @@ async def benchmark(args, scratch):
         options = {"semantic": True} if hybrid else {}
         result = await evaluate(command, os.environ, fixture, "mind_search", options)
         result["ingest_ms"] = ingest_ms
+        if hybrid and os.environ.get("MIND_SEMANTIC_PROFILE"):
+            result["semantic_profile"] = os.environ["MIND_SEMANTIC_PROFILE"]
         mode = "hybrid" if hybrid else "default"
         record(f"Mind-Skill {mode} {checkout}", result)
 
@@ -185,6 +198,8 @@ def main():
     parser.add_argument("--mind", type=Path, action="append", default=[], help="Mind checkout (repeatable)")
     parser.add_argument("--hybrid", type=Path, action="append", default=[], help="Mind checkout with optional offline semantic search")
     parser.add_argument("--cloudmem", action="store_true", help="Include the installed CloudMem package")
+    parser.add_argument("--cross-language", action="store_true",
+                        help="Run the 24 Russian and Kazakh questions against the same English corpus")
     parser.add_argument("--model-cache", type=Path, help="Existing Chroma MiniLM directory, containing onnx/")
     parser.add_argument("--output", type=Path, help="Save per-query rankings and timings as JSON")
     args = parser.parse_args()

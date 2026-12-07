@@ -89,14 +89,15 @@ Default search ranks IDs, titles, source paths and detail terms. It handles Cyri
 
 To correct an existing ID, read it with `read --id` or `mind_read`, verify the evidence and pass its returned `factHash` as `expectedFactHash` in the next `remember` call. Include the rechecked source paths when their contents change. Omitting `sources` retains the previous evidence hashes. Concurrent edits produce a conflict. Repeating the same fact or scanning an unchanged project preserves its revision. Import keeps destination-only facts and rejects conflicting curated records before changing working state.
 
-For paraphrases, the optional hybrid mode combines keyword matches with local all-MiniLM-L6-v2 embeddings. Set two environment variables in the host that launches the CLI or MCP server:
+For paraphrases, hybrid mode combines keyword matches with an on-device encoder. Use the default all-MiniLM-L6-v2 profile for English or choose multilingual-e5-small for questions and records in different languages. Configure the host that launches the CLI or MCP server.
 
 | Setting | Required local asset |
 |---|---|
 | `MIND_SEMANTIC_PYTHON` | Absolute path to a Python interpreter with `numpy`, `onnxruntime` and `tokenizers` installed |
-| `MIND_SEMANTIC_MODEL` | Absolute path to a trusted local all-MiniLM-L6-v2 directory containing `model.onnx` and `tokenizer.json` |
+| `MIND_SEMANTIC_MODEL` | Absolute path to the selected local model directory containing `model.onnx` and `tokenizer.json` |
+| `MIND_SEMANTIC_PROFILE` | Optional. Set to `multilingual-e5-small` when using the E5 assets |
 
-Run `mind-skill search --semantic "description of a remembered decision"` or call `mind_search` with `{"query":"description of a remembered decision","semantic":true}`. The first query builds local vectors. A running MCP server reuses its encoder while active, and later processes reuse the on-disk vectors. The encoder reads up to 256 model tokens per record. Keyword search covers full detail. The default path works with Node alone. The [matched CloudMem benchmark](benchmarks/recall/README.md) covers accuracy, first-use and warm costs.
+Run `mind-skill search --semantic "description of a remembered decision"` or call `mind_search` with `{"query":"description of a remembered decision","semantic":true}`. The first query builds local vectors. A running MCP server reuses its encoder while active, and later processes reuse the on-disk vectors. MiniLM reads up to 256 model tokens per record, E5 up to 512. See [offline model setup](skills/mind-skill/references/semantic.md) for the pinned E5 files and checksums. Keyword search covers full detail. The default path works with Node alone. The [matched CloudMem benchmark](benchmarks/recall/README.md) covers accuracy, first-use and warm costs.
 
 ## Automatic saving
 

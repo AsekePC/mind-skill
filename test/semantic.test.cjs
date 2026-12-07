@@ -7,7 +7,8 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const store = require('../skills/mind-skill/lib/store.cjs');
 const { semanticSearch } = require('../skills/mind-skill/lib/semantic.cjs');
-const configured = process.env.MIND_SEMANTIC_PYTHON && process.env.MIND_SEMANTIC_MODEL;
+const configured = process.env.MIND_SEMANTIC_PYTHON && process.env.MIND_SEMANTIC_MODEL &&
+  (!process.env.MIND_SEMANTIC_PROFILE || process.env.MIND_SEMANTIC_PROFILE === 'all-MiniLM-L6-v2');
 
 test('requesting semantic search without an explicit Python path explains the required configuration', async () => {
   const saved = process.env.MIND_SEMANTIC_PYTHON;
@@ -58,4 +59,36 @@ test('installed MiniLM finds a paraphrase, reuses vectors across processes and i
   await store.remember(root, { ...invoice, expectedFactHash: first.factHash, title: 'Cold weather', detail: 'Snow fell on the mountain.' });
   assert.equal((await semanticSearch(root, 'alpine winter snowfall', 1))[0].id, invoice.id);
   assert.equal(inspect('print(db.execute("SELECT count(*) FROM mind_vectors").fetchone()[0])'), '3');
+});
+
+const e5Model = process.env.MIND_TEST_E5_MODEL ||
+  (process.env.MIND_SEMANTIC_PROFILE === 'multilingual-e5-small' && process.env.MIND_SEMANTIC_MODEL);
+
+test('multilingual E5 retrieves English facts from Russian and Kazakh queries through the CLI', {
+  skip: !(e5Model && process.env.MIND_SEMANTIC_PYTHON) && 'Set MIND_TEST_E5_MODEL and MIND_SEMANTIC_PYTHON for offline multilingual inference'
+}, async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mind-e5-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  await store.init(root);
+  const facts = [
+    ['db-restore', 'Restore a database backup', 'Recover the saved database after an accidental deletion.'],
+    ['audio-input', 'Record microphone audio', 'Capture a voice message from the default input device.'],
+    ['rainfall', 'Weather forecast', 'Estimate precipitation for the next several days.'],
+    ['trains', 'Railway timetable', 'Find the scheduled departure time for a passenger train.']
+  ];
+  for (const [id, title, detail] of facts) await store.remember(root, { id, title, detail, category: 'workflow' });
+  const expected = [
+    ['Как восстановить базу данных из резервной копии?', 'db-restore'],
+    ['Микрофон арқылы дауысымды қалай жазамын?', 'audio-input']
+  ];
+  for (const [query, id] of expected) {
+    assert.deepEqual(store.search(root, query), []);
+    const result = spawnSync(process.execPath, [path.join(__dirname, '../bin/mind.cjs'), 'search', query, '--semantic', '--root', root, '--limit', '1'], {
+      env: { ...process.env, MIND_SEMANTIC_MODEL: e5Model, MIND_SEMANTIC_PROFILE: 'multilingual-e5-small' },
+      encoding: 'utf8', timeout: 60000
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout)[0].id, id);
+  }
+  assert.ok(fs.existsSync(path.join(root, '.mind/semantic-cache-e5.sqlite')));
 });

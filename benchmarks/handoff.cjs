@@ -15,7 +15,7 @@ async function main() {
   const original = fs.readFileSync;
   try {
     await store.init(root);
-    const file = path.join(root, '.mind/project.json');
+    const file = fs.realpathSync(path.join(root, '.mind/project.json'));
     const project = store.read(root).project;
     for (let i = 0; i < 2500; i++) {
       project.facts.push({ id:'boundary-' + i, category:'architecture', title:'Boundary ' + i,
