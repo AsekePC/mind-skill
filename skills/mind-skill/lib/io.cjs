@@ -8,6 +8,10 @@ function readJson(file, fallback = null) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); }
   catch (error) { if (error.code === 'ENOENT') return fallback; throw new Error(`Cannot read ${path.basename(file)}: ${error.message}`); }
 }
+function fileVersion(file) {
+  const stat = fs.statSync(file, { bigint: true });
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+}
 function within(child, parent) {
   const rel = path.relative(path.resolve(parent), path.resolve(child));
   return !rel || !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel);
@@ -24,6 +28,7 @@ function redact(value, limit = 8192) {
 }
 function short(value, size) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (size < 4) return text.slice(0, Math.max(0, size));
   if (text.length <= size) return text;
   const tail = Math.min(90, Math.floor(size / 4));
   return text.slice(0, size - tail - 3) + ' … ' + text.slice(-tail);
@@ -35,6 +40,22 @@ function safeFile(root, relative) {
   if (fs.existsSync(file) && !within(fs.realpathSync(file), fs.realpathSync(root))) throw Error('External symlink is not allowed');
   return file;
 }
+// Project memory is private data. A link inside it may point at a skill,
+// an instruction file or another project's state, even when it stays under root.
+function memoryFile(dir, ...parts) {
+  const target = path.join(dir, ...parts);
+  if (!within(target, dir)) throw Error('Invalid memory path');
+  let current = dir;
+  const names = path.relative(dir, target).split(path.sep).filter(Boolean);
+  for (let i = 0; i <= names.length; i++) {
+    if (i) current = path.join(current, names[i - 1]);
+    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (!stat) break;
+    if (stat.isSymbolicLink() || (stat.isFile() && stat.nlink > 1)) throw Error('Mind preserved a linked memory path: ' + path.basename(current));
+    if (i < names.length ? !stat.isDirectory() : !stat.isFile() && !stat.isDirectory()) throw Error('Invalid memory path: ' + path.basename(current));
+  }
+  return target;
+}
 function atomicJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
@@ -43,7 +64,7 @@ function atomicJson(file, value) {
 }
 async function lock(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, 'write.lock');
+  const file = memoryFile(dir, 'write.lock');
   for (let i = 0; i < 150; i++) {
     try {
       const fd = fs.openSync(file, 'wx', 0o600), owner=JSON.stringify({pid:process.pid,token:crypto.randomUUID()});
@@ -71,4 +92,4 @@ function findRoot(start) {
     const parent = path.dirname(dir); if (parent === dir) return null; dir = parent;
   }
 }
-module.exports = { fs, path, hash, readJson, within, privateBlock, redact, short, safeFile, atomicJson, lock, findRoot };
+module.exports = { fs, path, hash, readJson, fileVersion, within, privateBlock, redact, short, safeFile, memoryFile, atomicJson, lock, findRoot };

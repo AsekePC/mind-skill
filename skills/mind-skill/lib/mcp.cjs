@@ -4,7 +4,7 @@ const store=require('./store.cjs');
 const {packet}=require('./packet.cjs');
 const {redact}=require('./io.cjs');
 const MODERN='2026-07-28',LEGACY=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
-const INFO={name:'mind-skill',version:'0.1.0'};
+const INFO={name:'mind-skill',version:'0.2.0'};
 const string={type:'string'},list={type:'array',items:string};
 const checkpointProperties={objective:string,currentRequest:string,summary:string,nextStep:string,decisions:list,blockers:list,files:list,checks:list,
  status:{type:'string',enum:['working','checkpoint','blocked','complete']},newTask:{type:'boolean'},taskId:string,expectedRevision:{type:'integer'}};
@@ -13,14 +13,14 @@ const tool=(name,description,properties,required=[],readOnly=true)=>({name,descr
 const TOOLS=[
  tool('mind_context','Read a compact project/task handoff. Full details stay on disk.',{}),
  tool('mind_read','Read one memory section, archived task or fact; paginate long details.',{section:{type:'string',enum:['task','architecture','stack','map','decisions','database','workflow','constraints','tasks','events']},id:string,taskId:string,offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:200,maximum:20000}}),
- tool('mind_search','Find fact IDs without loading the whole architecture.',{query:string,limit:{type:'integer',minimum:1,maximum:20}},['query']),
+ tool('mind_search','Find fact IDs by keyword. Set semantic=true for an explicitly configured offline embedding model.',{query:string,semantic:{type:'boolean'},limit:{type:'integer',minimum:1,maximum:20}},['query']),
  tool('mind_checkpoint','Save verified progress and next action. Change objective explicitly; newTask starts a new task.',checkpointProperties,[],false),
- tool('mind_remember','Store a durable architecture/stack/decision fact with source paths.',{id:string,category:{type:'string',enum:['architecture','stack','decision','database','workflow','constraint']},title:string,detail:string,sources:list,origin:{type:'string',enum:['user','agent']}},['id','category','title','detail'],false)
+ tool('mind_remember','Store a durable architecture/stack/decision fact with source paths. To revise a fact, supply the factHash from mind_read as expectedFactHash and resubmit checked paths to refresh their source hashes.',{id:string,category:{type:'string',enum:['architecture','stack','decision','database','workflow','constraint']},title:string,detail:string,sources:list,expectedFactHash:{type:'string',pattern:'^[a-f0-9]{64}$'},origin:{type:'string',enum:['user','agent']}},['id','category','title','detail'],false)
 ];
 function readPage(root,args){
  let value;
  if(args.taskId)value=store.task(root,args.taskId);
- else if(args.id){const fact=store.read(root).project.facts.find(f=>f.id===args.id);if(!fact)throw Error('Unknown fact id');value={...fact,sourceStatus:require('./scan.cjs').factStatus(root,fact)};}
+ else if(args.id){const fact=store.read(root).project.facts.find(f=>f.id===args.id);if(!fact)throw Error('Unknown fact id');value=store.describeFact(root,fact);}
  else value=store.inspect(root,args.section||'task');
  const json=JSON.stringify(value),offset=Math.max(0,args.offset||0),limit=Math.max(200,Math.min(20000,args.limit||8000));
  return{section:args.id||args.section||'task',text:json.slice(offset,offset+limit),totalChars:json.length,
@@ -56,7 +56,10 @@ function createHandler(root){
    let result;
    if(name==='mind_context')result=packet(store.read(root));
    if(name==='mind_read')result=readPage(root,args);
-   if(name==='mind_search')result=store.search(root,args.query,args.limit);
+   if(name==='mind_search'){
+     if(args.semantic!==undefined && typeof args.semantic!=='boolean')return error(-32602,'semantic must be a boolean');
+     result=args.semantic ? await require('./semantic.cjs').semanticSearch(root,args.query,args.limit) : store.search(root,args.query,args.limit);
+   }
    if(name==='mind_checkpoint'){const value=await store.checkpoint(root,args);store.enqueueMirror(value);await store.flushMirror(root);result={saved:true,revision:value.state.revision,taskId:value.state.taskId,nextStep:value.state.nextStep};}
    if(name==='mind_remember')result=await store.remember(root,args);
    return reply({...modern?{resultType:'complete'}:{},content:[{type:'text',text:typeof result==='string'?result:JSON.stringify(result)}],isError:false});

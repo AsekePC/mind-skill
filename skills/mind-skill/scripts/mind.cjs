@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 'use strict';
-const {fs,path,findRoot,readJson,atomicJson}=require('../lib/io.cjs');
+const {fs,path,findRoot,memoryFile,readJson,atomicJson}=require('../lib/io.cjs');
 const store=require('../lib/store.cjs');
 const {packet}=require('../lib/packet.cjs');
 const {entries,setup,VERSION}=require('../lib/install.cjs');
-const BOOL=new Set(['apply','claude-mem','sqlite','include-state','new-task','online','help','version']);
+const BOOL=new Set(['apply','claude-mem','sqlite','include-state','new-task','online','help','version','semantic']);
 const VALUE=new Set(['root','name','agents','section','id','task','query','limit','chars','output','format','agent','event','input']);
 function parse(argv){
  const flags={},args=[];
@@ -22,7 +22,7 @@ function parse(argv){
 }
 async function inputJson(){let value='';for await(const chunk of process.stdin){value+=chunk;if(value.length>1024*1024)throw Error('Input exceeds 1 MB');}return JSON.parse(value||'{}');}
 const print=value=>process.stdout.write((typeof value==='string'?value:JSON.stringify(value,null,2))+'\n');
-const HELP=`Mind Skill ${VERSION}\n\nProject memory, no background model. Node 20+; SQLite needs Node 22.13+.\n\n  init [--root PATH] [--name NAME] [--agents all|codex,workbuddy,...] [--apply]\n       [--claude-mem] [--sqlite]\n  context [--chars 1800]\n  read --section task|architecture|stack|map|decisions|database|events\n  read --id FACT_ID\n  checkpoint [--new-task]     Read a checkpoint JSON object from stdin\n  remember                  Read an architecture/stack/decision fact from stdin\n  search QUERY\n  scan                      Refresh manifest facts; preserve architecture\n  install [--agents all] [--apply]\n  doctor [--online]\n  export --format json|sqlite --output FILE [--include-state]\n  claude-mem [--apply]       Preview/apply the zero-LLM observer profile\n  flush                     Retry queued Claude Mem saves\n  mcp                       Serve JSON-RPC over stdio\n  mcp-config                Show a client configuration for this project\n  menu                      Inspect memory sections in a terminal\n\n--root may be supplied to every project command.\n`;
+const HELP=`Mind Skill ${VERSION}\n\nProject memory, no background model. Node 20+; SQLite needs Node 22.13+.\n\n  init [--root PATH] [--name NAME] [--agents all|codex,workbuddy,...] [--apply]\n       [--claude-mem] [--sqlite]\n  context [--chars 1800]\n  read --section task|architecture|stack|map|decisions|database|events\n  read --id FACT_ID\n  checkpoint [--new-task]     Read a checkpoint JSON object from stdin\n  remember                  Read a JSON fact (id, category, title, detail, sources) from stdin\n                            To correct it, include expectedFactHash from read --id\n  search QUERY [--semantic]\n  scan                      Refresh manifest facts; preserve architecture\n  install [--agents all] [--apply]\n  doctor [--online]\n  export --format json|sqlite --output FILE [--include-state]\n  claude-mem [--apply]       Preview/apply the zero-LLM observer profile\n  flush                     Retry queued Claude Mem saves\n  mcp                       Serve JSON-RPC over stdio\n  mcp-config                Show a client configuration for this project\n  menu                      Inspect memory sections in a terminal\n\n--root may be supplied to every project command.\n`;
 async function main(argv=process.argv.slice(2)){
  const {flags,args}=parse(argv),command=args[0]||'help';
  if(flags.version){print(VERSION);return;}
@@ -32,19 +32,19 @@ async function main(argv=process.argv.slice(2)){
  const root=command==='init'?start:findRoot(start);
  if(!root)throw Error('No .mind/config.json found. Initialize this project first.');
  if(command==='init'){
-  let current=await store.init(root,{name:flags.name,claudeMem:!!flags['claude-mem']});entries(root);
+  let current=await store.init(root,{name:flags.name,claudeMem:!!flags['claude-mem']});const entryFiles=entries(root);
   if(flags.sqlite){try{require('node:sqlite');}catch{throw Error('SQLite needs Node 22.13+; local file memory is initialized');}}
   if(Object.hasOwn(flags,'sqlite'))current.config.storage.sqlite=flags.sqlite;
   if(Object.hasOwn(flags,'claude-mem'))current.config.mirror.claudeMem=flags['claude-mem'];
-  if(Object.hasOwn(flags,'sqlite')||Object.hasOwn(flags,'claude-mem')){atomicJson(path.join(current.dir,'config.json'),current.config);store.syncOptionalDatabase(current);}
+  if(Object.hasOwn(flags,'sqlite')||Object.hasOwn(flags,'claude-mem')){atomicJson(memoryFile(current.dir,'config.json'),current.config);store.syncOptionalDatabase(current);}
   const hooks=flags.agents?setup(root,{agents:flags.agents,apply:!!flags.apply}):null;
-  print({initialized:true,project:current.config.name,projectId:current.config.projectId,hooks,
+  print({initialized:true,project:current.config.name,projectId:current.config.projectId,hooks,entryFiles,
    next:'Save a short objective/next step, map the actual architecture, and let each agent read AGENTS.md.'});return;
  }
  if(command==='context'){print(packet(store.read(root),flags.chars));return;}
  if(command==='read'){
   if(flags.task)print(store.task(root,flags.task));
-  else if(flags.id){const fact=store.read(root).project.facts.find(f=>f.id===flags.id);if(!fact)throw Error('Unknown fact id');print({...fact,sourceStatus:require('../lib/scan.cjs').factStatus(root,fact)});}
+  else if(flags.id){const fact=store.read(root).project.facts.find(f=>f.id===flags.id);if(!fact)throw Error('Unknown fact id');print(store.describeFact(root,fact));}
   else print(store.inspect(root,flags.section||'task'));return;
  }
  if(command==='checkpoint'){
@@ -53,7 +53,12 @@ async function main(argv=process.argv.slice(2)){
   print({saved:true,revision:result.state.revision,taskId:result.state.taskId,nextStep:result.state.nextStep,mirror});return;
  }
  if(command==='remember'){print(await store.remember(root,await inputJson()));return;}
- if(command==='search'){print(store.search(root,flags.query||args.slice(1).join(' '),Number(flags.limit)||6));return;}
+ if(command==='search'){
+  const query=flags.query||args.slice(1).join(' '), limit=Number(flags.limit)||6;
+  if(flags.semantic)print(await require('../lib/semantic.cjs').semanticSearch(root,query,limit));
+  else print(store.search(root,query,limit));
+  return;
+ }
  if(command==='scan'){const project=await store.refresh(root);print({refreshed:true,facts:project.facts.length,revision:project.revision});return;}
  if(command==='install'){print(setup(root,{agents:flags.agents||'all',apply:!!flags.apply}));return;}
  if(command==='flush'){print(await store.flushMirror(root));return;}
@@ -66,7 +71,7 @@ async function main(argv=process.argv.slice(2)){
   const stale=current.project.facts.flatMap(f=>factStatus(root,f).filter(s=>s.stale).map(s=>({factId:f.id,...s})));
   const result={project:current.config.name,taskId:current.state.taskId,revision:current.state.revision,contextChars:packet(current).length,
     facts:current.project.facts.length,staleSources:stale,sqlite:!!current.config.storage.sqlite,mirror:!!current.config.mirror.claudeMem,
-    sqlitePending:readJson(path.join(current.dir,'outbox/sqlite.json'))};
+    sqlitePending:readJson(memoryFile(current.dir,'outbox/sqlite.json'))};
   if(flags.online){
     try{const url=current.config.mirror.url||require('../lib/claude-mem.cjs').workerUrl();const parsed=new URL(url);
       if(!['127.0.0.1','localhost','[::1]'].includes(parsed.hostname))throw Error('Expected a loopback worker');

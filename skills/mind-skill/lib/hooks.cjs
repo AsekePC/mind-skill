@@ -1,5 +1,5 @@
 'use strict';
-const { fs, path, hash, readJson, atomicJson, redact, short, privateBlock, findRoot } = require('./io.cjs');
+const { fs, path, hash, memoryFile, readJson, atomicJson, redact, short, privateBlock, findRoot } = require('./io.cjs');
 const store = require('./store.cjs');
 const { packet, semanticRevision } = require('./packet.cjs');
 
@@ -61,10 +61,9 @@ async function handle(agent,event,raw,{root:requestedRoot}={}) {
   if(!input.session||input.child||process.env.CLAUDE_MEM_INTERNAL==='1')return {};
   let root;try{root=requestedRoot||findRoot(input.cwd);}catch{return {};}
   if(!root)return {};
-  let current=store.read(root);
-  const sessionFile=path.join(current.dir,'sessions',hash(agent+':'+input.session).slice(0,24)+'.json');
+  let current=store.read(root, {lazyProject:true});
+  const sessionFile=memoryFile(current.dir,'sessions',hash(agent+':'+input.session).slice(0,24)+'.json');
   const session=readJson(sessionFile,{prompts:0,delivered:null,taskId:null});
-  if(event==='SessionStart')session.private=false;
   const isPrompt=['UserPromptSubmit','PreInvocation'].includes(event)&&typeof input.prompt==='string';
   if(isPrompt){
     if(event==='PreInvocation'&&input.invocation>0&&session.promptHash===hash(input.prompt))return {};
@@ -79,34 +78,42 @@ async function handle(agent,event,raw,{root:requestedRoot}={}) {
             decisions:[],blockers:[],files:[],checks:[]});
         }
         state.currentRequest=prompt;state.requestTruncated=input.prompt.length>prompt.length;state.status='working';
-      });
+      }, {lazyProject:true});
     }
     session.taskId=current.state.taskId;
   }
   if(session.private)return {};
   if(['PostToolUse','PostToolUseFailure'].includes(event)&&!session.passive&&session.taskId){
     const changes=toolChanges(input);
-    if(changes.file||changes.check)current=await store.mutate(root,'tool',state=>{
-      if(changes.file){let file=changes.file;if(path.isAbsolute(file))file=path.relative(root,file).replace(/\\/g,'/');state.files=[...new Set([...state.files,file])].slice(-30);}
-      if(changes.check)state.checks=[...new Set([...state.checks,changes.check])].slice(-20);
-    },{expectedTaskId:session.taskId});
+    if(changes.file||changes.check){
+      let sawPriorRevision = false;
+      current=await store.mutate(root,'tool',state=>{
+        sawPriorRevision = session.seenRevision === state.revision;
+        if(changes.file){let file=changes.file;if(path.isAbsolute(file))file=path.relative(root,file).replace(/\\/g,'/');state.files=[...new Set([...state.files,file])].slice(-30);}
+        if(changes.check)state.checks=[...new Set([...state.checks,changes.check])].slice(-20);
+      },{expectedTaskId:session.taskId, lazyProject:true});
+      if(sawPriorRevision)session.seenRevision=current.state.revision;
+    }
   }
   if(['Stop','SessionEnd','PostInvocation','PreCompact','Interrupt'].includes(event)&&!session.passive&&session.taskId){
     const reply=replyFrom(input,root);
-    const stale=session.seenRevision!==undefined&&session.seenRevision!==current.state.revision;
-    if(stale)session.refresh=true;
-    if(!stale)current=await store.mutate(root,'checkpoint',state=>{
+    let stale = false;
+    current = await store.mutate(root,'checkpoint',state=>{
+      stale = session.seenRevision !== undefined && session.seenRevision !== state.revision;
+      if (stale || state.status === 'complete') return;
       if(reply){
         const next=reply.match(/(?:следующий\s+шаг|next\s+step)\s*[:—-]\s*([^\n]+)/iu);
         const summary=reply.match(/(?:результат|проверено|result|verified)\s*[:—-]\s*([^\n]+)/iu);
         state.summary=summary?summary[1]:short(reply,1800);if(next)state.nextStep=next[1];
       }
-      if(state.status!=='complete')state.status='checkpoint';
-    },{expectedTaskId:session.taskId,expectedRevision:current.state.revision});
-    if(!current.superseded){store.enqueueMirror(current);await store.flushMirror(root);}
+      if(state.status==='working')state.status='checkpoint';
+    },{expectedTaskId:session.taskId, lazyProject:true});
+    if(stale || current.superseded) session.refresh=true;
+    else {
+      session.seenRevision=current.state.revision;
+      if(current.changed){store.enqueueMirror(current);await store.flushMirror(root);}
+    }
   }
-  current=store.read(root);
-  session.seenRevision=current.state.revision;
   if(['PreCompact','PostCompact','Interrupt'].includes(event))session.refresh=true;
   const revision=semanticRevision(current);
   const canDeliver=event==='SessionStart'||isPrompt||event==='PostToolUse'&&session.refresh;
@@ -114,6 +121,7 @@ async function handle(agent,event,raw,{root:requestedRoot}={}) {
   let text='';
   if(canDeliver&&shouldDeliver){text=packet(current);session.prompts=0;session.refresh=false;session.delivered=revision;}
   else if(!session.passive&&['Stop','PostInvocation','SessionEnd'].includes(event))session.delivered=revision;
+  if (isPrompt || text) session.seenRevision=current.state.revision;
   atomicJson(sessionFile,session);
   return response(agent,event,text);
 }
